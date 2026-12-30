@@ -1,0 +1,13 @@
+namespace blood_drive
+
+test "contract case 1" {
+    assert scan_admission(2, 3, 4, 9)
+}
+
+test "contract case 2" {
+    assert !scan_admission(2, 3, 5, 9)
+}
+
+test "contract case 3" {
+    assert !scan_admission(std.u64.MAX, 1, 1, std.u64.MAX)
+}

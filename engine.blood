@@ -1,0 +1,14 @@
+namespace blood_drive
+
+pub fn scan_admission(processed: u64, queued: u64, next: u64, limit: u64) -> bool {
+    if !bloodworks.fits(processed, queued, limit) { return false }
+    bloodworks.fits(processed + queued, next, limit)
+}
+
+pub fn bench_kernel(mut b: std.perf.Bencher) -> u64 {
+    let count: u64 = 0
+    while b.step() {
+        if scan_admission(count.black_box() % 2, 3, 4, 9) { count = count.wrapping_add(1) }
+    }
+    count
+}
