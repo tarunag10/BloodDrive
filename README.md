@@ -31,3 +31,7 @@ Run `blood bench` on the same pinned toolchain and hardware for repeated results
 Filesystem walking, incremental index, duplicate detection, hash verification, previews, search and guarded file operations.
 
 The compiler is pre-alpha. Use reviewed mature external components for security-sensitive networking, credentials and native sandboxing.
+
+## Real directory metadata inventory (v0.3)
+
+`./app inventory /path/to/directory` traverses a caller-selected directory without reading file contents, reports relative paths and sizes, and skips symbolic links and special files at the observed metadata check. It has explicit directory/file caps and stops on errors. This is not a hardened filesystem sandbox: concurrent directory movement or substitution is outside the trust model. No deletion, write or digest calculation is performed.
