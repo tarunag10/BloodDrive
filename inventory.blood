@@ -25,7 +25,7 @@ pub fn inventory(root: str) -> Inventory needs { std.sys.Fs } fails { std.sys.Io
         let entries = std.sys.Fs.list(full)?
         if entries.len() > 4096 { return inventory_error("directory entry limit") }
         let names: Vec<str> = []
-        for i in 0..entries.len() { names.push(entries[i].name.clone()) }
+        for entry in move entries { names.push(move entry.name) }
         names.sort()
         for i in 0..names.len() {
             let name = names[i]
