@@ -1,0 +1,7 @@
+namespace drive_desktop
+
+pub fn scan_admission(processed: u64, queued: u64, next: u64, limit: u64) -> bool {
+    if !bloodworks.fits(processed, queued, limit) { return false }
+    bloodworks.fits(processed + queued, next, limit)
+}
+
