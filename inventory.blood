@@ -21,7 +21,7 @@ pub fn inventory(root: str) -> Inventory needs { std.sys.Fs } fails { std.sys.Io
     let total: u64 = 0
     while at < pending.len() {
         let directory = pending[at].clone()
-        let full = if directory.is_empty() { root.clone() } else { std.path.join(root, directory) }
+        let full = std.path.join(root, directory)
         let entries = std.sys.Fs.list(full)?
         if entries.len() > 4096 { return inventory_error("directory entry limit") }
         let names: Vec<str> = []
@@ -30,7 +30,7 @@ pub fn inventory(root: str) -> Inventory needs { std.sys.Fs } fails { std.sys.Io
         for i in 0..names.len() {
             let name = names[i]
             if name == "." || name == ".." { continue }
-            let rel = if directory.is_empty() { name.clone() } else { std.path.join(directory, name) }
+            let rel = std.path.join(directory, name)
             let st = std.sys.Fs.lstat(std.path.join(root, rel))?
             if st.kind is std.sys.FileKind.Dir {
                 if pending.len() >= 512 { return inventory_error("directory limit") }
