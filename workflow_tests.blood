@@ -1,0 +1,22 @@
+namespace blood_drive
+
+test "JSON workflow case 1" {
+    let encoded = process_json("{\"budget\":100,\"files\":[{\"path\":\"a\",\"size\":10,\"digest\":\"x\"},{\"path\":\"b\",\"size\":10,\"digest\":\"x\"},{\"path\":\"c\",\"size\":20,\"digest\":\"x\"}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.error == ""
+}
+
+test "JSON workflow case 2" {
+    let encoded = process_json("{\"budget\":5,\"files\":[{\"path\":\"a\",\"size\":6,\"digest\":\"x\"}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == false
+    assert result.error == "byte budget"
+}
+
+test "JSON workflow case 3" {
+    let encoded = process_json("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"x\"},{\"path\":\"a\",\"size\":1,\"digest\":\"y\"}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == false
+    assert result.error == "duplicate path"
+}

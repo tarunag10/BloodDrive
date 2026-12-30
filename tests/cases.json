@@ -1,0 +1,76 @@
+[
+  {
+    "input": {
+      "budget": 100,
+      "files": [
+        {
+          "path": "a",
+          "size": 10,
+          "digest": "x"
+        },
+        {
+          "path": "b",
+          "size": 10,
+          "digest": "x"
+        },
+        {
+          "path": "c",
+          "size": 20,
+          "digest": "x"
+        }
+      ]
+    },
+    "expected": {
+      "ok": true,
+      "error": "",
+      "total": 40,
+      "duplicates": [
+        {
+          "first": "a",
+          "second": "b"
+        }
+      ]
+    }
+  },
+  {
+    "input": {
+      "budget": 5,
+      "files": [
+        {
+          "path": "a",
+          "size": 6,
+          "digest": "x"
+        }
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "error": "byte budget",
+      "total": 0,
+      "duplicates": []
+    }
+  },
+  {
+    "input": {
+      "budget": 50,
+      "files": [
+        {
+          "path": "a",
+          "size": 1,
+          "digest": "x"
+        },
+        {
+          "path": "a",
+          "size": 1,
+          "digest": "y"
+        }
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "error": "duplicate path",
+      "total": 0,
+      "duplicates": []
+    }
+  }
+]
