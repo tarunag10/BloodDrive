@@ -2,7 +2,7 @@
 
 **Experimental first milestone, not a full application.** Read-only indexing admission kernel that bounds cumulative data queued for scanning. No disk deletion or rename commands.
 
-Consumes BloodWorks 0.1.0 at immutable revision `c54e35dff4fce5a82612c8de5bee765a5ba695be`. [BloodWorks](https://github.com/tarunag10/BloodWorks).
+Consumes BloodWorks 0.1.1 at immutable revision `1530f09bf38057655e7bdf5b6d4a698cc35c6191`. [BloodWorks](https://github.com/tarunag10/BloodWorks).
 
 ## Run native CLI
 
