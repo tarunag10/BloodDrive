@@ -131,3 +131,7 @@ a status line.
 - The desktop is a single-window prototype with one multi-line text field; it
   is not a full file manager and has no live session/GPU testing claimed.
 - Benchmarks cover in-memory planning and formatting, not I/O or rendering.
+
+## BloodWorks
+
+Part of the [BloodWorks](https://github.com/tarunag10/BloodWorks) Blood fleet (hub README, catalog and the generated per-repo verification ledger: [docs/FLEET_VERIFICATION.md](https://github.com/tarunag10/BloodWorks/blob/main/docs/FLEET_VERIFICATION.md)).
