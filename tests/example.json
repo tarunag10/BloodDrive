@@ -4,17 +4,17 @@
     {
       "path": "a",
       "size": 10,
-      "digest": "x"
+      "digest": "0123456789abcdef"
     },
     {
       "path": "b",
       "size": 10,
-      "digest": "x"
+      "digest": "0123456789abcdef"
     },
     {
       "path": "c",
       "size": 20,
-      "digest": "x"
+      "digest": "0123456789abcdef"
     }
   ]
 }

@@ -1,0 +1,10 @@
+{
+  "budget": 5,
+  "files": [
+    {
+      "path": "a",
+      "size": 6,
+      "digest": "0123456789abcdef"
+    }
+  ]
+}

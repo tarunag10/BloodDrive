@@ -1,37 +1,133 @@
 # BloodDrive
 
-**Experimental v0.2 JSON CLI; not a finished desktop application.** Read-only indexing admission kernel that bounds cumulative data queued for scanning. No disk deletion or rename commands.
+Status: **complete v1.0.0**. Native Blood JSON CLI and desktop app that act as a
+read-only indexing admission kernel: they bound the cumulative bytes queued for
+scanning, reject malformed or duplicate-path inventories, and report duplicate
+digest pairs. BloodDrive never deletes, renames, moves or modifies files.
 
-Consumes BloodWorks 0.1.1 at immutable revision `1530f09bf38057655e7bdf5b6d4a698cc35c6191`. [BloodWorks](https://github.com/tarunag10/BloodWorks).
+## Capabilities
 
-## Run native CLI
+- Parses a JSON request `{ "budget": u64, "files": [ { "path", "size", "digest" } ] }`
+  from stdin (CLI) or the desktop input field, and emits one JSON response.
+- Overflow-safe cumulative byte accounting (`processed + queued + next <= budget`
+  via the `bloodworks` dependency), so requests near `u64::MAX` never wrap.
+- Deterministic duplicate detection: two files are duplicate candidates when
+  both `size` and `digest` match; `duplicate_pairs` lists every pair in input
+  order as `{ "first", "second" }`.
+- Summary metrics: `total`, `unique_files`, `unique_bytes`, `remaining_budget`,
+  `budget_used_pct` (integer percent, rounded down) and `over_budget`.
+- Stable, exact error strings: `inventory limit`, `invalid file`,
+  `byte budget`, `duplicate path`, `duplicate output limit`.
+- Read-only directory inventory mode (`inventory <dir>`) that lists regular
+  files, skips symlinks, and bounds the result.
+- Native desktop app (Blood UI) with editable inventory input, Analyze /
+  Load sample / Clear actions, and a live summary panel.
+- Held-out evaluation harness, unit tests, integration fixtures and benchmarks.
 
-Requires Blood 0.0.26, Clang 16+ and Git. Run `blood pkg lock`, `blood pkg fetch`, `blood check`, `blood lint`, `blood test --engine native`, `blood build blood_drive.main -o app`, then `printf '2 3 4 9\n' | ./app`. The legacy command accepts four unsigned decimal fields separated by spaces. The v0.2 command accepts a JSON object on stdin, returning a structured JSON result. Malformed input exits 2. Domain rejection returns an object with ok=false. This command is a small deterministic kernel interface, not a GUI.
+## JSON contract
 
-## Structured workflow
+Input (stdin for the CLI):
 
-Read-only supplied inventory analysis. Counts bytes within budget and reports candidate duplicate file pairs based on caller-supplied digest and size. These are candidates only, not verified file equality.
-
-```sh
-./app < tests/example.json
+```json
+{
+  "budget": 100,
+  "files": [
+    { "path": "a", "size": 10, "digest": "0123456789abcdef" },
+    { "path": "b", "size": 10, "digest": "0123456789abcdef" },
+    { "path": "c", "size": 20, "digest": "0123456789abcdef" }
+  ]
+}
 ```
 
-Input and expected response examples are in `tests/cases.json`. The CLI is read-only and does not execute external applications. The maximum input size is 1 MiB. Verify the full JSON output and malformed input handling with `python3 tests/integration.py` after building.
+Output (stdout):
 
-## Contract
+```json
+{
+  "ok": true,
+  "error": "",
+  "total": 40,
+  "duplicates": 1,
+  "duplicate_pairs": [{ "first": "a", "second": "b" }],
+  "unique_files": 2,
+  "unique_bytes": 30,
+  "remaining_budget": 60,
+  "budget_used_pct": 40,
+  "over_budget": false
+}
+```
 
-`scan_admission(processed: u64, queued: u64, next: u64, limit: u64) -> bool`
+A rejected request keeps the same shape with zeroed metrics; budget rejections
+set `"error": "byte budget"` and `"over_budget": true`. Exit codes: `0` success,
+`1` I/O failure, `2` malformed input (invalid JSON or bad inventory arguments).
 
-## Benchmarks
+### Rules and limits
 
-Run `blood bench` on the same pinned toolchain and hardware for repeated results. No measured results have been claimed before CI verification.
+| Rule | Value |
+| --- | --- |
+| Max files per request | 4096 |
+| Max duplicate pairs emitted | 4096 |
+| Paths | non-blank after trim, unique within the request |
+| Digests | hex, length 16, 32 or 64 (upper or lower case) |
+| Sizes | u64; cumulative sum must stay within `budget` (overflow-safe) |
+| Max CLI stdin | 1 MiB |
+| `unique_files` / `unique_bytes` | first occurrence of each distinct `(size, digest)` pair |
+| `budget_used_pct` | `floor(total * 100 / budget)`, 0 when budget and total are 0 |
 
-## Remaining work
+## Commands
 
-Filesystem walking, incremental index, duplicate detection, hash verification, previews, search and guarded file operations.
+```sh
+blood pkg lock
+blood check
+blood lint
+blood test
+blood test --engine native
+blood build blood_drive.main -o app
+printf '%s\n' '2 3 4 9' | ./app | grep -x accept
+./app < examples/valid.json
+python3 tests/integration.py
+python3 tests/host_integration.py
+python3 evals/run.py
+blood bench
+```
 
-The compiler is pre-alpha. Use reviewed mature external components for security-sensitive networking, credentials and native sandboxing.
+## Desktop
 
-## Real directory metadata inventory (v0.3)
+```sh
+cd desktop
+blood pkg lock
+blood check
+blood lint
+blood test
+blood build drive_desktop.main -o desktop-app
+./desktop-app
+```
 
-`./app inventory /path/to/directory` traverses a caller-selected directory without reading file contents, reports relative paths and sizes, and skips symbolic links and special files at the observed metadata check. It has explicit directory/file caps and stops on errors. This is not a hardened filesystem sandbox: concurrent directory movement or substitution is outside the trust model. No deletion, write or digest calculation is performed.
+The desktop kernel mirrors the CLI domain (`desktop/kernel.blood`, checked in CI
+against the root `workflow.blood`), and the app adds a header, description,
+editable input, Analyze / Load sample / Clear buttons and a summary panel with
+total bytes, unique files, duplicates, budget percentage, remaining budget and
+a status line.
+
+## Architecture
+
+- `workflow.blood` — domain structs (`File`, `Request`, `Pair`, `Response`) and
+  `plan`, `process_json`, benchmarks.
+- `engine.blood` — `scan_admission(processed, queued, next, limit)` built on
+  `bloodworks.fits`.
+- `inventory.blood` — bounded read-only directory inventory.
+- `main.blood` — CLI entry: stdin JSON, `inventory <dir>` mode, exit codes.
+- `desktop/` — native UI app over a mirrored kernel.
+- `evals/` — held-out scorer and binary runner.
+- `tests/` — exact-JSON integration fixtures and host inventory checks.
+- `docs/ARCHITECTURE.md` — design notes and invariants.
+
+## Honest limitations
+
+- Read-only admission planning only: no scanning, hashing, deletion or rename.
+- Duplicate detection compares declared `(size, digest)` metadata; it does not
+  re-hash file contents, and duplicate pairs are O(n^2) in matching entries.
+- The pair cap (4096) rejects inventories with more duplicate pairs than the
+  output limit rather than truncating them.
+- The desktop is a single-window prototype with one multi-line text field; it
+  is not a full file manager and has no live session/GPU testing claimed.
+- Benchmarks cover in-memory planning and formatting, not I/O or rendering.

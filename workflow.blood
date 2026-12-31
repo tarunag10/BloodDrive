@@ -1,5 +1,8 @@
 namespace blood_drive
 
+pub const MAX_FILES: u64 = 4096
+pub const MAX_DUPLICATE_PAIRS: u64 = 4096
+
 @derive(std.Json)
 pub struct File {
     pub path: str
@@ -21,28 +24,127 @@ pub struct Response {
     pub ok: bool
     pub error: str
     pub total: u64
-    pub duplicates: Vec<Pair>
+    pub duplicates: u64
+    pub duplicate_pairs: Vec<Pair>
+    pub unique_files: u64
+    pub unique_bytes: u64
+    pub remaining_budget: u64
+    pub budget_used_pct: u64
+    pub over_budget: bool
 }
 
-priv fn bad(message: str) -> Response { Response { ok: false, error: message.clone(), total: 0, duplicates: [] } }
+priv fn bad(message: str) -> Response {
+    Response {
+        ok: false,
+        error: message.clone(),
+        total: 0,
+        duplicates: 0,
+        duplicate_pairs: [],
+        unique_files: 0,
+        unique_bytes: 0,
+        remaining_budget: 0,
+        budget_used_pct: 0,
+        over_budget: false,
+    }
+}
+
+priv fn over_budget_error() -> Response {
+    Response {
+        ok: false,
+        error: "byte budget",
+        total: 0,
+        duplicates: 0,
+        duplicate_pairs: [],
+        unique_files: 0,
+        unique_bytes: 0,
+        remaining_budget: 0,
+        budget_used_pct: 0,
+        over_budget: true,
+    }
+}
+
+priv fn is_hex_digit(c: u8) -> bool {
+    let digit = c >= 48 && c <= 57
+    let lower = c >= 97 && c <= 102
+    let upper = c >= 65 && c <= 70
+    digit || lower || upper
+}
+
+pub fn valid_digest(digest: str) -> bool {
+    let n = digest.len()
+    if n != 16 && n != 32 && n != 64 { return false }
+    for i in 0..n {
+        if !is_hex_digit(digest.byte(i)) { return false }
+    }
+    true
+}
+
+pub fn valid_path(path: str) -> bool {
+    !path.trim().is_empty()
+}
+
+priv fn used_pct(total: u64, budget: u64) -> u64 {
+    if budget == 0 {
+        if total == 0 { return 0 }
+        return 100
+    }
+    if total >= budget { return 100 }
+    let rem = total % budget
+    let acc: u64 = 0
+    let out: u64 = 0
+    for k in 0..100 {
+        let step = rem
+        if acc >= budget - rem {
+            acc = acc - (budget - rem)
+            out += 1
+        } else {
+            acc += step
+        }
+    }
+    out
+}
+
 pub fn plan(req: Request) -> Response {
-    if req.files.len() > 512 { return bad("inventory limit") }
+    if req.files.len() > MAX_FILES { return bad("inventory limit") }
     let total: u64 = 0
-    let duplicates: Vec<Pair> = []
+    let duplicates: u64 = 0
+    let pairs: Vec<Pair> = []
+    let unique_files: u64 = 0
+    let unique_bytes: u64 = 0
     for i in 0..req.files.len() {
         let size = req.files[i].size
-        if req.files[i].path.is_empty() || req.files[i].digest.is_empty() { return bad("invalid file") }
-        if !scan_admission(total, 0, size, req.budget) { return bad("byte budget") }
+        if !valid_path(req.files[i].path) || !valid_digest(req.files[i].digest) {
+            return bad("invalid file")
+        }
+        if !scan_admission(total, 0, size, req.budget) { return over_budget_error() }
         total += size
+        let seen_again: bool = false
         for j in 0..i {
             if req.files[j].path == req.files[i].path { return bad("duplicate path") }
             if req.files[j].size == size && req.files[j].digest == req.files[i].digest {
-                if duplicates.len() >= 4096 { return bad("duplicate output limit") }
-                duplicates.push(Pair { first: req.files[j].path.clone(), second: req.files[i].path.clone() })
+                if pairs.len() >= MAX_DUPLICATE_PAIRS { return bad("duplicate output limit") }
+                pairs.push(Pair { first: req.files[j].path.clone(), second: req.files[i].path.clone() })
+                duplicates += 1
+                seen_again = true
             }
         }
+        if !seen_again {
+            unique_files += 1
+            unique_bytes += size
+        }
     }
-    Response { ok: true, error: "", total, duplicates: move duplicates }
+    Response {
+        ok: true,
+        error: "",
+        total,
+        duplicates,
+        duplicate_pairs: move pairs,
+        unique_files,
+        unique_bytes,
+        remaining_budget: req.budget - total,
+        budget_used_pct: used_pct(total, req.budget),
+        over_budget: false,
+    }
 }
 
 pub fn process_json(text: str) -> str fails { std.json.Bad } {
@@ -53,8 +155,26 @@ pub fn process_json(text: str) -> str fails { std.json.Bad } {
 pub fn bench_workflow(mut b: std.perf.Bencher) -> u64 {
     let count: u64 = 0
     while b.step() {
-        let result = process_json("{\"budget\":100,\"files\":[{\"path\":\"a\",\"size\":10,\"digest\":\"x\"},{\"path\":\"b\",\"size\":10,\"digest\":\"x\"},{\"path\":\"c\",\"size\":20,\"digest\":\"x\"}]}") ?? ""
+        let result = process_json("{\"budget\":100,\"files\":[{\"path\":\"a\",\"size\":10,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":10,\"digest\":\"0123456789abcdef\"},{\"path\":\"c\",\"size\":20,\"digest\":\"0123456789abcdef\"}]}") ?? ""
         count = count.wrapping_add(result.len().black_box())
+    }
+    count
+}
+
+pub fn bench_plan(mut b: std.perf.Bencher) -> u64 {
+    let count: u64 = 0
+    let files: Vec<File> = []
+    for i in 0..128 {
+        files.push(File {
+            path: "file-${i}",
+            size: 64 + i,
+            digest: "0123456789abcdef",
+        })
+    }
+    let req = Request { budget: 65536, files: move files }
+    while b.step() {
+        let response = plan(req)
+        count = count.wrapping_add((response.total + response.duplicates).black_box())
     }
     count
 }

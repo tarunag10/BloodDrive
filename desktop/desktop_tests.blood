@@ -1,25 +1,93 @@
 namespace drive_desktop
 
-test "desktop executes BloodDrive workflow" {
+test "desktop initial state renders zero summary" {
     let s = State {}
-    let w = ui.Scene.open<Msg>(64, 720.0, 340.0)
+    let w = ui.Scene.open<Msg>(64, 720.0, 520.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.result == "Ready"
+    assert s.total == 0
+    assert s.unique_files == 0
+    assert s.duplicates == 0
+    assert s.budget_pct == 0
+    assert s.remaining == 0
+}
+
+test "desktop edit replaces input and resets status" {
+    let s = State {}
+    let _ = on(mut s, .Edit("{\"budget\":10,\"files\":[]}"), ui.Cmds.new<Msg>())
+    assert s.input == "{\"budget\":10,\"files\":[]}"
+    assert s.result == "Ready"
+    assert s.total == 0
+}
+
+test "desktop executes BloodDrive workflow happy path" {
+    let s = State {}
+    let w = ui.Scene.open<Msg>(64, 720.0, 520.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let button = ui.key("root").child("actions").child("analyze")
     w.input_with(mut s, .Activate { id: button }, draw, on)
-    assert s.result == "Total bytes: 40 | Candidate pairs: 1"
+    assert s.total == 40
+    assert s.unique_files == 2
+    assert s.duplicates == 1
+    assert s.budget_pct == 40
+    assert s.remaining == 60
+    assert s.result == "OK | total bytes: 40 | unique files: 2 | duplicate pairs: 1 | budget used: 40% | remaining: 60"
 }
 
 test "desktop rejects malformed input" {
-    assert analyze("{") == "Invalid JSON"
+    let r = analyze("{")
+    assert r.ok == false
+    assert r.error == "Invalid JSON"
 }
 
-test "clear resets desktop state" {
-    let s = State {}
-    let w = ui.Scene.open<Msg>(64, 720.0, 340.0)
+test "desktop reports budget and invalid file errors" {
+    let over = analyze("{\"budget\":5,\"files\":[{\"path\":\"a\",\"size\":6,\"digest\":\"0123456789abcdef\"}]}")
+    assert over.ok == false
+    assert over.error == "byte budget"
+    assert over.over_budget == true
+    let invalid = analyze("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"xyz\"}]}")
+    assert invalid.ok == false
+    assert invalid.error == "invalid file"
+}
+
+test "desktop analyze button surfaces budget error in status" {
+    let s = State { input: "{\"budget\":5,\"files\":[{\"path\":\"a\",\"size\":6,\"digest\":\"0123456789abcdef\"}]}" }
+    let w = ui.Scene.open<Msg>(64, 720.0, 520.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let button = ui.key("root").child("actions").child("analyze")
+    w.input_with(mut s, .Activate { id: button }, draw, on)
+    assert s.result == "byte budget"
+    assert s.total == 0
+    assert s.remaining == 0
+}
+
+test "desktop clear resets state and summary" {
+    let s = State {}
+    let w = ui.Scene.open<Msg>(64, 720.0, 520.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Edit("{\"budget\":10,\"files\":[]}"), ui.Cmds.new<Msg>())
+    w.input_with(mut s, .Activate { id: ui.key("root").child("actions").child("analyze") }, draw, on)
+    assert s.total == 0
+    assert s.result == "OK | total bytes: 0 | unique files: 0 | duplicate pairs: 0 | budget used: 0% | remaining: 10"
     w.input_with(mut s, .Activate { id: ui.key("root").child("actions").child("clear") }, draw, on)
     assert s.input == ""
     assert s.result == "Ready"
+    assert s.total == 0
+    assert s.remaining == 0
+}
+
+test "desktop load sample restores sample input" {
+    let s = State {}
+    let w = ui.Scene.open<Msg>(64, 720.0, 520.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut s, .Edit("{\"budget\":0,\"files\":[]}"), ui.Cmds.new<Msg>())
+    assert s.input == "{\"budget\":0,\"files\":[]}"
+    w.input_with(mut s, .Activate { id: ui.key("root").child("actions").child("sample") }, draw, on)
+    assert s.input == SAMPLE
+    assert s.result == "Sample loaded"
 }

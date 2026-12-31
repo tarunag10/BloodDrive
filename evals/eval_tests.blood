@@ -1,0 +1,94 @@
+namespace blood_drive
+
+test "score bps handles empty and exact" {
+    assert score_bps(0, 0) == 0
+    assert score_bps(10, 9) == 9000
+    assert score_bps(10, 10) == 10000
+    assert score_bps(4, 0) == 0
+}
+
+test "score bps rounds to nearest basis point" {
+    assert score_bps(3, 2) == 6667
+    assert score_bps(100, 95) == 9500
+    assert score_bps(6, 1) == 1667
+    assert score_bps(16, 15) == 9375
+}
+
+test "threshold boundary" {
+    assert threshold_ok(9000) == true
+    assert threshold_ok(9001) == true
+    assert threshold_ok(8999) == false
+}
+
+test "responses_equal compares every field" {
+    let base = Response {
+        ok: true,
+        error: "",
+        total: 14,
+        duplicates: 1,
+        duplicate_pairs: [Pair { first: "a", second: "b" }],
+        unique_files: 1,
+        unique_bytes: 7,
+        remaining_budget: 86,
+        budget_used_pct: 14,
+        over_budget: false,
+    }
+    let same = Response {
+        ok: true,
+        error: "",
+        total: 14,
+        duplicates: 1,
+        duplicate_pairs: [Pair { first: "a", second: "b" }],
+        unique_files: 1,
+        unique_bytes: 7,
+        remaining_budget: 86,
+        budget_used_pct: 14,
+        over_budget: false,
+    }
+    let other_total = Response {
+        ok: true,
+        error: "",
+        total: 15,
+        duplicates: 1,
+        duplicate_pairs: [Pair { first: "a", second: "b" }],
+        unique_files: 1,
+        unique_bytes: 7,
+        remaining_budget: 86,
+        budget_used_pct: 14,
+        over_budget: false,
+    }
+    let other_pair = Response {
+        ok: true,
+        error: "",
+        total: 14,
+        duplicates: 1,
+        duplicate_pairs: [Pair { first: "a", second: "c" }],
+        unique_files: 1,
+        unique_bytes: 7,
+        remaining_budget: 86,
+        budget_used_pct: 14,
+        over_budget: false,
+    }
+    let other_flag = Response {
+        ok: true,
+        error: "",
+        total: 14,
+        duplicates: 1,
+        duplicate_pairs: [Pair { first: "a", second: "b" }],
+        unique_files: 1,
+        unique_bytes: 7,
+        remaining_budget: 86,
+        budget_used_pct: 14,
+        over_budget: true,
+    }
+    assert responses_equal(base, same) == true
+    assert responses_equal(base, other_total) == false
+    assert responses_equal(base, other_pair) == false
+    assert responses_equal(base, other_flag) == false
+}
+
+test "decode failure never matches an expected response" {
+    let got = decode_response("not json")
+    assert got.ok == false
+    assert got.error == "__decode_failed__"
+}

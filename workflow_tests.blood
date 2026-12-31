@@ -1,22 +1,178 @@
 namespace blood_drive
 
+fn run(text: str) -> Response fails { std.json.Bad } {
+    let encoded = process_json(text)?
+    std.json.decode<Response>(encoded)?
+}
+
 test "JSON workflow case 1" {
-    let encoded = process_json("{\"budget\":100,\"files\":[{\"path\":\"a\",\"size\":10,\"digest\":\"x\"},{\"path\":\"b\",\"size\":10,\"digest\":\"x\"},{\"path\":\"c\",\"size\":20,\"digest\":\"x\"}]}")?
-    let result = std.json.decode<Response>(encoded)?
+    let result = run("{\"budget\":100,\"files\":[{\"path\":\"a\",\"size\":10,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":10,\"digest\":\"0123456789abcdef\"},{\"path\":\"c\",\"size\":20,\"digest\":\"0123456789abcdef\"}]}")?
     assert result.ok == true
     assert result.error == ""
+    assert result.total == 40
+    assert result.duplicates == 1
+    assert result.duplicate_pairs.len() == 1
+    assert result.duplicate_pairs[0].first == "a"
+    assert result.duplicate_pairs[0].second == "b"
+    assert result.unique_files == 2
+    assert result.unique_bytes == 30
+    assert result.remaining_budget == 60
+    assert result.budget_used_pct == 40
+    assert result.over_budget == false
 }
 
 test "JSON workflow case 2" {
-    let encoded = process_json("{\"budget\":5,\"files\":[{\"path\":\"a\",\"size\":6,\"digest\":\"x\"}]}")?
-    let result = std.json.decode<Response>(encoded)?
+    let result = run("{\"budget\":5,\"files\":[{\"path\":\"a\",\"size\":6,\"digest\":\"0123456789abcdef\"}]}")?
     assert result.ok == false
     assert result.error == "byte budget"
+    assert result.total == 0
+    assert result.over_budget == true
 }
 
 test "JSON workflow case 3" {
-    let encoded = process_json("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"x\"},{\"path\":\"a\",\"size\":1,\"digest\":\"y\"}]}")?
-    let result = std.json.decode<Response>(encoded)?
+    let result = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"0123456789abcdef\"},{\"path\":\"a\",\"size\":1,\"digest\":\"fedcba9876543210\"}]}")?
     assert result.ok == false
     assert result.error == "duplicate path"
+}
+
+test "duplicate digest pair is reported in input order" {
+    let result = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":5,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":5,\"digest\":\"0123456789abcdef\"}]}")?
+    assert result.ok == true
+    assert result.duplicates == 1
+    assert result.duplicate_pairs.len() == 1
+    assert result.duplicate_pairs[0].first == "a"
+    assert result.duplicate_pairs[0].second == "b"
+    assert result.unique_files == 1
+    assert result.unique_bytes == 5
+}
+
+test "triple duplicate produces three pairs and one unique file" {
+    let result = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":5,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":5,\"digest\":\"0123456789abcdef\"},{\"path\":\"c\",\"size\":5,\"digest\":\"0123456789abcdef\"}]}")?
+    assert result.ok == true
+    assert result.total == 15
+    assert result.duplicates == 3
+    assert result.duplicate_pairs.len() == 3
+    assert result.duplicate_pairs[0].second == "b"
+    assert result.duplicate_pairs[1].second == "c"
+    assert result.duplicate_pairs[2].first == "b"
+    assert result.duplicate_pairs[2].second == "c"
+    assert result.unique_files == 1
+    assert result.unique_bytes == 5
+}
+
+test "no duplicates keeps counts zero" {
+    let result = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":5,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":6,\"digest\":\"fedcba9876543210\"}]}")?
+    assert result.ok == true
+    assert result.total == 11
+    assert result.duplicates == 0
+    assert result.duplicate_pairs.len() == 0
+    assert result.unique_files == 2
+    assert result.unique_bytes == 11
+    assert result.remaining_budget == 39
+    assert result.budget_used_pct == 22
+}
+
+test "over budget request is rejected with budget status" {
+    let result = run("{\"budget\":9,\"files\":[{\"path\":\"a\",\"size\":5,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":5,\"digest\":\"fedcba9876543210\"}]}")?
+    assert result.ok == false
+    assert result.error == "byte budget"
+    assert result.total == 0
+    assert result.remaining_budget == 0
+    assert result.budget_used_pct == 0
+    assert result.over_budget == true
+}
+
+test "exact budget is accepted" {
+    let result = run("{\"budget\":10,\"files\":[{\"path\":\"a\",\"size\":4,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":6,\"digest\":\"fedcba9876543210\"}]}")?
+    assert result.ok == true
+    assert result.total == 10
+    assert result.remaining_budget == 0
+    assert result.budget_used_pct == 100
+}
+
+test "empty files are accepted with zero counts" {
+    let result = run("{\"budget\":0,\"files\":[]}")?
+    assert result.ok == true
+    assert result.total == 0
+    assert result.duplicates == 0
+    assert result.duplicate_pairs.len() == 0
+    assert result.unique_files == 0
+    assert result.unique_bytes == 0
+    assert result.remaining_budget == 0
+    assert result.budget_used_pct == 0
+    assert result.over_budget == false
+}
+
+test "4096 files are accepted" {
+    let json = "{\"budget\":10000000,\"files\":["
+    for i in 0..4096 {
+        if i > 0 { json.push(",") }
+        json.push("{\"path\":\"f${i}\",\"size\":${i + 1},\"digest\":\"0123456789abcdef\"}")
+    }
+    json.push("]}")
+    let result = run(json)?
+    assert result.ok == true
+    assert result.total == 8390656
+    assert result.unique_files == 4096
+    assert result.duplicates == 0
+}
+
+test "4097 files are rejected by inventory limit" {
+    let json = "{\"budget\":10000000,\"files\":["
+    for i in 0..4097 {
+        if i > 0 { json.push(",") }
+        json.push("{\"path\":\"f${i}\",\"size\":${i + 1},\"digest\":\"0123456789abcdef\"}")
+    }
+    json.push("]}")
+    let result = run(json)?
+    assert result.ok == false
+    assert result.error == "inventory limit"
+}
+
+test "duplicate path is rejected" {
+    let result = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"0123456789abcdef\"},{\"path\":\"a\",\"size\":2,\"digest\":\"fedcba9876543210\"}]}")?
+    assert result.ok == false
+    assert result.error == "duplicate path"
+}
+
+test "blank paths and digests are rejected" {
+    let blank_path = run("{\"budget\":50,\"files\":[{\"path\":\"   \",\"size\":1,\"digest\":\"0123456789abcdef\"}]}")?
+    assert blank_path.ok == false
+    assert blank_path.error == "invalid file"
+    let blank_digest = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"\"}]}")?
+    assert blank_digest.ok == false
+    assert blank_digest.error == "invalid file"
+}
+
+test "malformed digests are rejected" {
+    let non_hex = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"0123456789abcdeg\"}]}")?
+    assert non_hex.ok == false
+    assert non_hex.error == "invalid file"
+    let bad_len = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"abc\"}]}")?
+    assert bad_len.ok == false
+    assert bad_len.error == "invalid file"
+    let upper = run("{\"budget\":50,\"files\":[{\"path\":\"a\",\"size\":1,\"digest\":\"0123456789ABCDEF\"}]}")?
+    assert upper.ok == true
+}
+
+test "overflow near u64 max is rejected without wrapping" {
+    let result = run("{\"budget\":18446744073709551615,\"files\":[{\"path\":\"a\",\"size\":18446744073709551610,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":10,\"digest\":\"fedcba9876543210\"}]}")?
+    assert result.ok == false
+    assert result.error == "byte budget"
+    assert result.over_budget == true
+}
+
+test "u64 max budget with exact sum succeeds" {
+    let result = run("{\"budget\":18446744073709551615,\"files\":[{\"path\":\"a\",\"size\":5,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":18446744073709551610,\"digest\":\"fedcba9876543210\"}]}")?
+    assert result.ok == true
+    assert result.total == 18446744073709551615
+    assert result.remaining_budget == 0
+    assert result.budget_used_pct == 100
+}
+
+test "plan is deterministic for repeated input" {
+    let input = "{\"budget\":100,\"files\":[{\"path\":\"a\",\"size\":10,\"digest\":\"0123456789abcdef\"},{\"path\":\"b\",\"size\":10,\"digest\":\"0123456789abcdef\"},{\"path\":\"c\",\"size\":20,\"digest\":\"0123456789abcdef\"}]}"
+    let first = process_json(input)?
+    let second = process_json(input)?
+    assert first == second
 }
